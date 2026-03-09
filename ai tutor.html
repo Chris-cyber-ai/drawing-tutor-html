@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Draw Anything - Vanilla JS Version</title>
+<style>
+  body { margin: 0; font-family: Georgia, serif; background: #0f0f1a; color: #e2e8f0; min-height: 100vh; overflow-x: hidden; }
+  button { cursor: pointer; }
+  .hidden { display: none; }
+  .container { max-width: 600px; margin: 0 auto; padding: 40px 20px; text-align: center; }
+  .card { padding: 20px; margin: 10px 0; border-radius: 12px; border: 2px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.03); transition: 0.2s; cursor: pointer; }
+  .card:hover { border-color: rgba(245,158,11,0.5); transform: translateX(4px); }
+  input { width: 100%; padding: 16px; border-radius: 12px; border: 2px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.06); color: #e2e8f0; font-size: 15px; margin-bottom: 12px; }
+  .step-list { text-align: left; max-height: 400px; overflow-y: auto; border-right: 1px solid rgba(255,255,255,0.07); padding-right: 12px; }
+  .step-card { padding: 10px; margin-bottom: 5px; border-radius: 10px; cursor: pointer; transition: 0.2s; }
+  .step-card.active { border: 2px solid #f59e0b; background: rgba(245,158,11,0.1); }
+  .step-content { padding: 20px; flex: 1; overflow-y: auto; }
+  .flex { display: flex; gap: 16px; }
+  img { max-width: 100%; border-radius: 12px; }
+</style>
+</head>
+<body>
+
+<div id="intro" class="container">
+  <div style="font-size:60px; margin-bottom:16px;">✏️</div>
+  <h1 style="font-size: 40px; background: linear-gradient(135deg,#fbbf24,#f59e0b,#d97706); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Draw Anything</h1>
+  <p style="color: rgba(255,255,255,0.45); font-style: italic;">Your personal AI drawing instructor</p>
+  <p style="color: rgba(255,255,255,0.28); line-height: 1.6;">Tell us what to draw. Get step-by-step lessons with reference images in your chosen art style.</p>
+  <button id="startBtn" style="padding: 15px 44px; background: linear-gradient(135deg,#f59e0b,#d97706); border: none; border-radius: 100px; color:#1a1a2e; font-weight:700;">Start Drawing →</button>
+</div>
+
+<div id="skill" class="container hidden">
+  <h2 style="color:#f59e0b;">What is your drawing level?</h2>
+  <p style="color: rgba(255,255,255,0.35)">This shapes how many steps and how much detail you get</p>
+  <div id="skillOptions"></div>
+</div>
+
+<div id="style" class="container hidden">
+  <button id="backSkillBtn" style="background:none; border:none; color: rgba(255,255,255,0.3); cursor:pointer; font-size:14px;">← Back</button>
+  <h2 style="color:#f59e0b;">Choose a drawing style</h2>
+  <p style="color: rgba(255,255,255,0.35)">Every step will show a reference image in this style</p>
+  <div id="styleOptions" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;"></div>
+</div>
+
+<div id="input" class="container hidden">
+  <button id="backStyleBtn" style="background:none; border:none; color: rgba(255,255,255,0.3); cursor:pointer; font-size:14px;">← Back</button>
+  <h2>What do you want to draw?</h2>
+  <p style="color: rgba(255,255,255,0.35)">Be as specific or general as you like</p>
+  <input id="subjectInput" placeholder="e.g. a dragon, a sunflower, a human eye, a city skyline…"/>
+  <button id="generateBtn" style="width:100%; padding:14px; background: linear-gradient(135deg,#f59e0b,#d97706); border:none; color:#1a1a2e; font-weight:700;">Generate My Lesson ✨</button>
+</div>
+
+<div id="lesson" class="hidden" style="display:flex; min-height:100vh;">
+  <div class="step-list" id="stepsList"></div>
+  <div class="step-content" id="stepContent"></div>
+</div>
+
+<script>
+// Data
+const SKILL_LEVELS = [
+  { id: "beginner", label: "Beginner", icon: "🌱", desc: "Never drawn before or just starting out", steps: 5 },
+  { id: "intermediate", label: "Intermediate", icon: "🎨", desc: "Comfortable with basic shapes and shading", steps: 8 },
+  { id: "advanced", label: "Advanced", icon: "✏️", desc: "Experienced with perspective and anatomy", steps: 12 },
+];
+const DRAWING_STYLES = [
+  { id:"realistic", label:"Realistic", icon:"🖋️", desc:"Detailed, lifelike with shading", promptSuffix:"highly realistic pencil drawing"},
+  { id:"cartoon", label:"Cartoon", icon:"🎨", desc:"Bold outlines, comic-book style", promptSuffix:"cartoon illustration, bold clean black outlines"},
+  { id:"anime", label:"Anime", icon:"✨", desc:"Japanese manga and anime style", promptSuffix:"anime illustration, manga style"},
+  { id:"sketch", label:"Sketch", icon:"📝", desc:"Raw pencil sketch", promptSuffix:"pencil sketch tutorial"},
+];
+
+let phase = "intro";
+let skillLevel = null;
+let drawingStyle = null;
+let subject = "";
+let lesson = null;
+let activeStep = 0;
+
+// Dummy lesson generator
+function generateDummyLesson(subject, skill, style) {
+  const stepsNum = SKILL_LEVELS.find(s=>s.id===skill).steps;
+  const steps = [];
+  for(let i=1;i<=stepsNum;i++){
+    steps.push({number:i, title:`Step ${i}`, instruction:`Instruction for step ${i}`, tip:`Pro tip ${i}`, image:`https://via.placeholder.com/400x300?text=${encodeURIComponent(subject+' Step '+i)}`});
+  }
+  return { title:`How to Draw ${subject}`, overview:`Let's draw a ${subject}`, materials:["Pencil","Paper","Eraser"], steps:steps, finalTip:"Great job! Keep practicing!" };
+}
+
+// DOM Elements
+const introEl = document.getElementById("intro");
+const skillEl = document.getElementById("skill");
+const styleEl = document.getElementById("style");
+const inputEl = document.getElementById("input");
+const lessonEl = document.getElementById("lesson");
+
+const skillOptionsEl = document.getElementById("skillOptions");
+const styleOptionsEl = document.getElementById("styleOptions");
+const subjectInput = document.getElementById("subjectInput");
+const generateBtn = document.getElementById("generateBtn");
+const stepsListEl = document.getElementById("stepsList");
+const stepContentEl = document.getElementById("stepContent");
+
+function showPhase(p){
+  [introEl, skillEl, styleEl, inputEl, lessonEl].forEach(el=>el.classList.add("hidden"));
+  if(p==="intro") introEl.classList.remove("hidden");
+  else if(p==="skill") skillEl.classList.remove("hidden");
+  else if(p==="style") styleEl.classList.remove("hidden");
+  else if(p==="input") inputEl.classList.remove("hidden");
+  else if(p==="lesson") lessonEl.classList.remove("hidden");
+}
+
+// Populate skill options
+SKILL_LEVELS.forEach(skill=>{
+  const div = document.createElement("div");
+  div.className = "card";
+  div.innerHTML = `<span style="font-size:30px">${skill.icon}</span>
+    <div style="text-align:left">
+      <div style="font-weight:700">${skill.label}</div>
+      <div style="color: rgba(255,255,255,0.38); font-size:13px;">${skill.desc}</div>
+      <div style="color:#f59e0b; font-size:12px; margin-top:3px;">${skill.steps} steps</div>
+    </div>`;
+  div.onclick = ()=>{ skillLevel = skill.id; showPhase("style"); };
+  skillOptionsEl.appendChild(div);
+});
+
+// Populate style options
+DRAWING_STYLES.forEach(style=>{
+  const div = document.createElement("div");
+  div.className = "card";
+  div.innerHTML = `<div style="font-size:36px;">${style.icon}</div>
+    <div style="font-weight:700; font-size:15px; margin-bottom:6px;">${style.label}</div>
+    <div style="font-size:12px; color: rgba(255,255,255,0.38); line-height:1.4;">${style.desc}</div>`;
+  div.onclick = ()=>{ drawingStyle = style.id; showPhase("input"); };
+  styleOptionsEl.appendChild(div);
+});
+
+// Events
+document.getElementById("startBtn").onclick = ()=>showPhase("skill");
+document.getElementById("backSkillBtn").onclick = ()=>showPhase("skill");
+document.getElementById("backStyleBtn").onclick = ()=>showPhase("style");
+
+generateBtn.onclick = ()=>{
+  subject = subjectInput.value.trim();
+  if(!subject) return;
+  lesson = generateDummyLesson(subject, skillLevel, drawingStyle);
+  activeStep = 0;
+  renderLesson();
+  showPhase("lesson");
+};
+
+// Render lesson steps
+function renderLesson(){
+  stepsListEl.innerHTML="";
+  lesson.steps.forEach((step,i)=>{
+    const div = document.createElement("div");
+    div.className="step-card"+(i===activeStep?" active":"");
+    div.textContent = step.title;
+    div.onclick=()=>{
+      activeStep=i;
+      renderLesson();
+    };
+    stepsListEl.appendChild(div);
+  });
+
+  const step = lesson.steps[activeStep];
+  stepContentEl.innerHTML = `
+    <h2>${step.title}</h2>
+    <p>${step.instruction}</p>
+    <img src="${step.image}" alt="${step.title}">
+    <p style="background:rgba(167,139,250,0.08); padding:8px; border-radius:8px;">💡 ${step.tip}</p>
+    ${activeStep===lesson.steps.length-1?`<p style="margin-top:10px; font-style:italic;">🎉 ${lesson.finalTip}</p>`:""}
+    <div style="margin-top:12px; display:flex; gap:8px;">
+      <button ${activeStep===0?'disabled':''} onclick="activeStep=Math.max(0,activeStep-1);renderLesson();">← Previous</button>
+      <button ${activeStep===lesson.steps.length-1?'disabled':''} onclick="activeStep=Math.min(${lesson.steps.length-1},activeStep+1);renderLesson();">Next →</button>
+    </div>
+  `;
+}
+</script>
+
+</body>
+</html>
